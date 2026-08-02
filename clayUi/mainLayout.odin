@@ -1,5 +1,6 @@
 package clayUi
 
+import engine "../engine"
 import clay "clay-odin"
 import "core:fmt"
 import "core:strings"
@@ -13,27 +14,22 @@ clayStringSlieceToCstring :: proc(stringSlice: clay.StringSlice) -> cstring {
 
 	wholeString := string(stringSlice.chars[:stringSlice.length])
 
-	return strings.clone_to_cstring(wholeString)
+	return strings.clone_to_cstring(wholeString, context.temp_allocator)
 
 }
 
 
-renderClayUi :: proc(
-	deltaTime: f32,
-	font: rl.Font,
-	mouseWheelDelta: f32,
-	mousePointerPos: [2]f32,
-) {
+renderClayUi :: proc(appState: ^engine.appState, mouseWheelDelta: f32, mousePointerPos: [2]f32) {
 
 
 	clay.SetPointerState(mousePointerPos, false)
-	clay.UpdateScrollContainers(true, {0, mouseWheelDelta * 10}, deltaTime)
+	clay.UpdateScrollContainers(true, {0, mouseWheelDelta * 10}, appState.deltaTime)
 
-	renderCommands := createClayUiLayout(deltaTime)
+	renderCommands := &appState.uiRenderCommands
 
 	for i in 0 ..< i32(renderCommands.length) {
 
-		renderCommand := clay.RenderCommandArray_Get(&renderCommands, i)
+		renderCommand := clay.RenderCommandArray_Get(renderCommands, i)
 
 		#partial switch renderCommand.commandType {
 		case .Rectangle:
@@ -47,7 +43,7 @@ renderClayUi :: proc(
 			break
 		case .Text:
 			rl.DrawTextEx(
-				font,
+				appState.font,
 				clayStringSlieceToCstring(renderCommand.renderData.text.stringContents),
 				{renderCommand.boundingBox.x, renderCommand.boundingBox.y},
 				f32(renderCommand.renderData.text.fontSize),
@@ -62,9 +58,8 @@ renderClayUi :: proc(
 }
 
 
-createClayUiLayout :: proc(deltaTime: f32) -> clay.ClayArray(clay.RenderCommand) {
+createClayUiLayout :: proc(appState: ^engine.appState) -> clay.ClayArray(clay.RenderCommand) {
 	clay.BeginLayout()
-
 
 	if clay.UI()(
 	{
@@ -77,30 +72,42 @@ createClayUiLayout :: proc(deltaTime: f32) -> clay.ClayArray(clay.RenderCommand)
 		clip = {vertical = true, childOffset = clay.GetScrollOffset()},
 	},
 	) {
+
 		if clay.UI()({layout = {layoutDirection = .TopToBottom}}) {
-			for i in 0 ..< uint(40) {
-				regularLineNumberUi(i)
+
+			fb := appState.fileBuffers[len(appState.fileBuffers) - 1]
+
+			lineCount := len(fb.newLineOffsetList)
+
+			// fmt.println(fb.filePath)
+
+			for i in 0 ..< lineCount {
+				regularLineNumberUi(i, engine.getLineString(fb, i))
 			}
 		}
 	}
 
-	return clay.EndLayout(deltaTime)
+	return clay.EndLayout(appState.deltaTime)
 }
 
-regularLineNumberUi :: proc(index: uint) {
+regularLineNumberUi :: proc(index: int, lineText: string) {
 
 	str := fmt.tprint(index)
-
-
 	if clay.UI()(
 	{
 		layout = {
-			sizing = {width = clay.SizingFixed(40), height = clay.SizingFixed(30)},
-			childAlignment = {.Center, .Center},
+			childGap = 16,
+			sizing = {width = clay.SizingGrow({}), height = clay.SizingFixed(30)},
+			// childAlignment = {.Left, .Center},
+			layoutDirection = .LeftToRight,
 		},
 	},
 	) {
 		clay.Text(str, clay.TextElementConfig{fontSize = 22, textColor = {255, 255, 255, 255}})
+		clay.Text(
+			lineText,
+			clay.TextElementConfig{fontSize = 22, textColor = {255, 255, 255, 255}},
+		)
 	}
 
 

@@ -7,6 +7,7 @@ import rl "vendor:raylib"
 
 checkAndSetOsConfig :: proc() {
 
+
 	when ODIN_OS == .Windows {
 		fmt.println("This is a windows app")
 		hwnd := windows.HWND(rl.GetWindowHandle())

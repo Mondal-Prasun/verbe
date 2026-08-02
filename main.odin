@@ -1,107 +1,87 @@
 package main
 
+import "core:os"
+
 import clayUi "clayUi"
 import config "config"
 import "core:fmt"
 import "core:strings"
+import engine "engine"
 import rl "vendor:raylib"
-
-WINDOW_HEIGHT: i32 : 900
-WINDOW_WIDTH: i32 : 1400
-
-GLOBAL_FONT: rl.Font
 
 
 main :: proc() {
 
+	appState := &engine.appState {
+		currentWindowHeight = DEFAULT_WINDOW_HEIGHT,
+		currentWindowWidth = DEFAULT_WIDNOW_WIDTH,
+	}
+
 
 	rl.SetConfigFlags({.WINDOW_RESIZABLE})
-	rl.InitWindow(WINDOW_WIDTH, WINDOW_HEIGHT, "Verbe")
+
+
+	when ODIN_DISABLE_ASSERT {
+		rl.SetTraceLogLevel(rl.TraceLogLevel.NONE)
+	}
+
+	rl.InitWindow(
+		appState.currentWindowWidth,
+		appState.currentWindowHeight,
+		strings.clone_to_cstring(APP_NAME, context.temp_allocator),
+	)
 	defer rl.CloseWindow()
 
 	config.checkAndSetOsConfig()
 
-	clayUi.initClay(f32(WINDOW_WIDTH), f32(WINDOW_HEIGHT))
+
+	appState.font = rl.LoadFontEx(
+		strings.clone_to_cstring(DEFAULT_FONT_FILENAME, context.temp_allocator),
+		96,
+		nil,
+		0,
+	)
 
 
-	GLOBAL_FONT = rl.LoadFontEx("fonts/GoogleSansCode-Medium.ttf", 96, nil, 0)
+	clayUi.initClay(appState)
+	//for testing the file buffer (should make it dynamic)
 
+	fb, err := engine.loadFileAndIndex("main.odin")
 
-	bufferTextPos: rl.Vector2
-	textCaretPos: rl.Vector2
+	if err != nil {
+		fmt.panicf("Cannot open the file main.odin")
+	}
 
-	mouseScrollStartPos: rl.Vector2 = {0, 0}
-	isMouseSrolling: bool = false
+	append(&appState.fileBuffers, fb)
 
-
-	bufferText := strings.builder_make()
 
 	rl.SetTargetFPS(144)
 	for !rl.WindowShouldClose() {
 
-		clayUi.setLayOutDimentionClay()
+		appState.currentWindowHeight = rl.GetScreenHeight()
+		appState.currentWindowWidth = rl.GetScreenWidth()
+
+		clayUi.setLayOutDimentionClay(
+			f32(appState.currentWindowWidth),
+			f32(appState.currentWindowHeight),
+		)
 
 		mousePointerPosition := rl.GetMousePosition()
 
 
-		if rl.IsMouseButtonPressed(rl.MouseButton.LEFT) {
-			bufferTextPos = mousePointerPosition
-			textCaretPos = {mousePointerPosition.x, mousePointerPosition.y + 5}
-			fmt.printfln("buffer  current Text position  %f", bufferTextPos.x)
-		}
+		appState.deltaTime = rl.GetFrameTime()
 
 
-		keyPressed := rl.GetKeyPressed()
+		appState.uiRenderCommands = clayUi.createClayUiLayout(appState)
 
-		if keyPressed != rl.KeyboardKey.KEY_NULL {
-			keyName := string(rl.GetKeyName(keyPressed))
-
-
-			fmt.printfln("textCarret pos : %f", textCaretPos.x)
-
-
-			if keyPressed == rl.KeyboardKey.SPACE {
-
-				strings.write_string(&bufferText, " ")
-
-			} else if keyPressed == rl.KeyboardKey.BACKSPACE {
-
-				_, _ = strings.pop_rune(&bufferText)
-
-			} else if keyPressed == rl.KeyboardKey.ENTER {
-
-				strings.write_string(&bufferText, "\n")
-
-
-			} else {
-
-				strings.write_string(&bufferText, keyName)
-
-			}
-
-
-			bufferTextDimentions := rl.MeasureTextEx(
-				GLOBAL_FONT,
-				strings.to_cstring(&bufferText),
-				20,
-				1,
-			)
-			textCaretPos.x = bufferTextPos.x + bufferTextDimentions.x
-		}
-
-
-		rl.SetTextureFilter(GLOBAL_FONT.texture, rl.TextureFilter.BILINEAR)
-
+		rl.SetTextureFilter(appState.font.texture, rl.TextureFilter.BILINEAR)
 		rl.BeginDrawing()
-		deltaTime := rl.GetFrameTime()
-
-		clayUi.renderClayUi(deltaTime, GLOBAL_FONT, rl.GetMouseWheelMove(), rl.GetMousePosition())
-
-
+		clayUi.renderClayUi(appState, rl.GetMouseWheelMove(), rl.GetMousePosition())
 		rl.EndDrawing()
+		free_all(context.temp_allocator)
 	}
 
-	rl.UnloadFont(GLOBAL_FONT)
+	rl.UnloadFont(appState.font)
 
 
 }
